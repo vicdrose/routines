@@ -98,7 +98,7 @@ function defaultState() {
     routineStates[r.id] = { routineId: r.id, currentPosition: 1, pos2Index: 0, pos3Index: 0, updatedAt: t };
     return r;
   }
-  const milwaukeeR = makeRoutine('Milwaukee', 'Milwaukee Basement');
+  const milwaukeeR = makeRoutine('Milwaukee', 'Basement');
   const atlantaR = makeRoutine('Atlanta', 'Routine 1');
   const activeLocationId = locations.find(l => l.name === 'Milwaukee')?.id || locations[0].id;
   const activeRoutineId = milwaukeeR?.id || routines[0]?.id || null;
@@ -106,7 +106,7 @@ function defaultState() {
 
   return {
     version: 1,
-    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true },
+    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true, seedPatchV5Applied: true },
     locations, activities, locationInventories, routines, routineStates,
     cycles: [cycle],
     activeLocationId, activeRoutineId, activeCycleId: cycle.id,
@@ -162,6 +162,7 @@ function migrateState(s) {
   applyContentPatchV2(s);
   applyContentPatchV3(s);
   applyContentPatchV4(s);
+  applyContentPatchV5(s);
   return s;
 }
 
@@ -369,6 +370,22 @@ function applyContentPatchV4(s) {
 
   s.meta.seedPatchV4Applied = true;
   s.meta.seedPatchV4AppliedAt = nowISO();
+}
+
+// V5: drop "Milwaukee" from the routine name — it is simply "Basement".
+function applyContentPatchV5(s) {
+  if (!s.meta) s.meta = {};
+  if (s.meta.seedPatchV5Applied) return;
+  let changed = false;
+  (s.routines || []).forEach(r => {
+    if (r.name === 'Milwaukee Basement') {
+      r.name = 'Basement';
+      r.updatedAt = nowISO();
+      changed = true;
+    }
+  });
+  s.meta.seedPatchV5Applied = true;
+  if (changed) s.meta.seedPatchV5AppliedAt = nowISO();
 }
 function saveState() {
   state.meta.updatedAt = nowISO();

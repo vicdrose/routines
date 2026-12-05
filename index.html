@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Routines</title>
+  <meta name="description" content="Transparency Interactive Routines — location, routine, and journal.">
+  <meta name="theme-color" content="#2f7a6b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Routines">
+  <link rel="apple-touch-icon" href="./pwa-192x192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@ionic/core/dist/ionic/ionic.esm.js"></script>
+  <script nomodule src="https://cdn.jsdelivr.net/npm/@ionic/core/dist/ionic/ionic.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core/css/ionic.bundle.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/styles/main.css">
+</head>
+<body>
+  <ion-menu id="menu-main" side="start" content-id="main-content">
+    <ion-header>
+      <ion-toolbar class="menu-toolbar">
+        <ion-title>Routines</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content class="menu-content">
+      <div class="menu-brand">
+        <div class="menu-brand-mark">TI</div>
+        <div>
+          <div class="menu-brand-title">Transparency Interactive</div>
+          <div class="menu-brand-sub">Personal operating system</div>
+        </div>
+      </div>
+      <ion-list lines="none" class="menu-list">
+        <ion-item button detail="false" data-nav="locations"><ion-icon slot="start" name="location-outline"></ion-icon><ion-label>Locations</ion-label></ion-item>
+        <ion-item button detail="false" data-nav="routine-editor"><ion-icon slot="start" name="git-compare-outline"></ion-icon><ion-label>Routine manager</ion-label></ion-item>
+        <ion-item button detail="false" data-nav="randomizer-one"><ion-icon slot="start" name="shuffle-outline"></ion-icon><ion-label>Randomizer One</ion-label></ion-item>
+        <ion-item button detail="false" data-nav="lifestyle-randomizer"><ion-icon slot="start" name="sparkles-outline"></ion-icon><ion-label>Lifestyle Randomizer</ion-label></ion-item>
+        <ion-item button detail="false" data-nav="settings"><ion-icon slot="start" name="settings-outline"></ion-icon><ion-label>Settings / Backup</ion-label></ion-item>
+      </ion-list>
+      <div class="menu-foot">
+        <div class="menu-foot-label">Current location</div>
+        <div id="menu-current-location" class="menu-foot-value">—</div>
+      </div>
+    </ion-content>
+  </ion-menu>
+
+  <div class="ion-page" id="main-content">
+    <ion-header class="app-header">
+      <ion-toolbar class="app-toolbar">
+        <ion-buttons slot="start">
+          <ion-menu-button menu="menu-main" class="menu-btn" auto-hide="false"></ion-menu-button>
+        </ion-buttons>
+        <ion-title>
+          <div class="app-title-wrap">
+            <span class="app-title">Routines</span>
+            <span id="app-subtitle" class="app-subtitle">Location → Routine → Journal</span>
+          </div>
+        </ion-title>
+        <ion-buttons slot="end">
+          <ion-button id="btn-open-location-picker" class="location-pill-btn" fill="clear">
+            <ion-icon slot="start" name="location-outline"></ion-icon>
+            <span id="toolbar-location">Milwaukee</span>
+          </ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content id="app-content" class="app-content">
+      <main id="app" class="app-shell">
+
+        <!-- ROUTINE VIEW -->
+        <section id="view-routine" class="view active">
+          <div class="page-pad">
+            <div class="context-card">
+              <div class="context-row">
+                <div>
+                  <div class="eyebrow">Active context</div>
+                  <div class="context-title" id="ctx-location-routine">Milwaukee · Routine 1</div>
+                  <div class="context-meta" id="ctx-cycle-meta">Cycle —</div>
+                </div>
+                <button class="ghost-btn" id="btn-edit-active-routine" type="button"><ion-icon name="create-outline"></ion-icon><span>Edit routine</span></button>
+              </div>
+              <div class="context-chips">
+                <button class="chip" id="chip-location" type="button"><ion-icon name="location-outline"></ion-icon><span id="chip-location-text">Location</span></button>
+                <button class="chip" id="chip-routine" type="button"><ion-icon name="git-compare-outline"></ion-icon><span id="chip-routine-text">Routine</span></button>
+                <button class="chip" id="chip-cycle" type="button"><ion-icon name="moon-outline"></ion-icon><span id="chip-cycle-text">Cycle</span></button>
+              </div>
+            </div>
+
+            <div class="card routine-card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Routine tracker</div>
+                  <h2 class="card-title">Current position</h2>
+                </div>
+                <div class="position-badge" id="position-badge">Position 1 of 3</div>
+              </div>
+
+              <div class="progress-track" aria-hidden="true">
+                <div class="progress-seg" id="prog-1"></div>
+                <div class="progress-seg" id="prog-2"></div>
+                <div class="progress-seg" id="prog-3"></div>
+              </div>
+
+              <div class="activity-focus">
+                <div class="activity-kicker" id="activity-kicker">Static activity</div>
+                <h3 class="activity-name" id="activity-name">—</h3>
+                <p class="activity-desc" id="activity-desc"></p>
+                <div class="activity-meta-grid">
+                  <div class="meta-block">
+                    <div class="meta-label">Objectives</div>
+                    <div class="meta-value" id="activity-objectives">—</div>
+                  </div>
+                  <div class="meta-block">
+                    <div class="meta-label">Information to collect</div>
+                    <div class="meta-value" id="activity-data">—</div>
+                  </div>
+                </div>
+                <div class="meta-block notes-block">
+                  <div class="meta-label">Notes</div>
+                  <div class="meta-value" id="activity-notes">—</div>
+                </div>
+                <div class="array-meta" id="array-meta" style="display:none;">
+                  <span id="array-index-label">Array 1 of 1</span>
+                  <button class="link-btn" id="btn-edit-current-position" type="button">Edit this position</button>
+                </div>
+              </div>
+
+              <div class="routine-actions">
+                <button class="secondary-btn" id="btn-back" type="button"><ion-icon name="arrow-back-outline"></ion-icon><span>Back</span></button>
+                <button class="primary-btn" id="btn-next" type="button"><span>Next</span><ion-icon name="arrow-forward-outline"></ion-icon></button>
+              </div>
+              <div class="routine-actions secondary-actions">
+                <button class="sleep-btn" id="btn-sleep" type="button"><ion-icon name="moon-outline"></ion-icon><span>I'm going to sleep</span></button>
+                <button class="ghost-btn" id="btn-reset-position" type="button"><ion-icon name="refresh-outline"></ion-icon><span>Reset position</span></button>
+              </div>
+              <p class="helper-text">Completing the final position or pressing “I’m going to sleep” ends the current operating cycle. Both use the same transition.</p>
+            </div>
+
+            <div class="card journal-card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Journal</div>
+                  <h2 class="card-title">Current operating cycle</h2>
+                </div>
+                <button class="ghost-btn" id="btn-add-plan-item" type="button"><ion-icon name="add-outline"></ion-icon><span>Add intention</span></button>
+              </div>
+
+              <div class="journal-summary" id="journal-summary">
+                <div class="summary-pill"><span class="summary-num" id="sum-planned">0</span><span class="summary-label">Planned</span></div>
+                <div class="summary-pill"><span class="summary-num" id="sum-done">0</span><span class="summary-label">Completed</span></div>
+                <div class="summary-pill"><span class="summary-num" id="sum-open">0</span><span class="summary-label">Open</span></div>
+              </div>
+
+              <div class="journal-block">
+                <div class="block-label">Previous cycle</div>
+                <div id="previous-cycle-summary" class="previous-cycle-summary muted">No previous cycle yet.</div>
+              </div>
+
+              <div class="journal-block">
+                <div class="block-label">Current intentions</div>
+                <div id="current-plan-list" class="plan-list"></div>
+              </div>
+
+              <div class="journal-block">
+                <div class="block-label">Next cycle intentions</div>
+                <div class="next-plan-compose">
+                  <input id="next-plan-input" class="text-input" type="text" placeholder="Add something for next cycle..." maxlength="180">
+                  <button class="small-primary-btn" id="btn-add-next-plan" type="button">Add</button>
+                </div>
+                <div id="next-plan-list" class="plan-list"></div>
+              </div>
+
+              <div class="journal-block">
+                <div class="block-label">Notes & observations</div>
+                <textarea id="cycle-notes" class="text-area" rows="4" placeholder="Observations, what worked, what didn't..."></textarea>
+                <div class="save-note-row"><span id="notes-save-status" class="muted small">Saved locally.</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HISTORY VIEW -->
+        <section id="view-history" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Journal archive</div>
+                  <h2 class="card-title">History</h2>
+                </div>
+              </div>
+              <div class="filters">
+                <select id="history-location-filter" class="select-input"></select>
+                <select id="history-routine-filter" class="select-input"></select>
+              </div>
+              <div id="history-list" class="history-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LOCATIONS VIEW -->
+        <section id="view-locations" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Operating environments</div>
+                  <h2 class="card-title">Locations</h2>
+                </div>
+                <button class="small-primary-btn" id="btn-add-location" type="button"><ion-icon name="add-outline"></ion-icon> Add</button>
+              </div>
+              <p class="muted">Each location can hold its own routine versions. Add multiple instances if you operate in more than one setup (e.g. “Milwaukee - Studio”).</p>
+              <div id="locations-list" class="manage-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ROUTINE MANAGER VIEW -->
+        <section id="view-routine-editor" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Routine versions</div>
+                  <h2 class="card-title">Routine manager</h2>
+                </div>
+                <button class="small-primary-btn" id="btn-add-routine" type="button"><ion-icon name="add-outline"></ion-icon> New version</button>
+              </div>
+              <div class="filters">
+                <select id="routine-location-filter" class="select-input"></select>
+                <select id="routine-version-filter" class="select-input"></select>
+              </div>
+              <div id="routine-editor-content" class="routine-editor"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RANDOMIZER ONE -->
+        <section id="view-randomizer-one" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Random selection</div>
+                  <h2 class="card-title">Randomizer One</h2>
+                </div>
+              </div>
+              <p class="muted small">Preserved categories and random-selection behavior from the original Randomizer One.</p>
+              <div id="r1-categories" class="rando-cats"></div>
+              <div class="rando-result-card">
+                <div class="meta-label">Result</div>
+                <div id="r1-result" class="rando-result">Pick a category</div>
+                <button class="primary-btn full" id="btn-r1-roll" type="button"><ion-icon name="dice-outline"></ion-icon><span>Roll</span></button>
+              </div>
+              <div id="r1-list-wrap" class="rando-list-wrap"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LIFESTYLE RANDOMIZER -->
+        <section id="view-lifestyle-randomizer" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Random selection</div>
+                  <h2 class="card-title">Lifestyle Randomizer</h2>
+                </div>
+              </div>
+              <p class="muted small">Preserved categories from the original Lifestyle Randomizer. Pick a category, then roll.</p>
+              <div id="lr-categories" class="rando-cats"></div>
+              <div class="rando-result-card">
+                <div class="meta-label">Result</div>
+                <div id="lr-result" class="rando-result">Pick a category</div>
+                <div class="routine-actions">
+                  <button class="primary-btn" id="btn-lr-roll" type="button"><ion-icon name="dice-outline"></ion-icon><span>Roll</span></button>
+                </div>
+              </div>
+              <div id="lr-list-wrap" class="rando-list-wrap"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS / BACKUP -->
+        <section id="view-settings" class="view">
+          <div class="page-pad">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Data & backups</div>
+                  <h2 class="card-title">Settings</h2>
+                </div>
+              </div>
+              <p class="muted">Data is stored locally in this browser/app install. Export regularly for backup. No fake sync is implemented.</p>
+              <div class="settings-actions">
+                <button class="primary-btn" id="btn-export" type="button"><ion-icon name="download-outline"></ion-icon><span>Export JSON backup</span></button>
+                <label class="secondary-btn file-btn" for="import-file"><ion-icon name="cloud-upload-outline"></ion-icon><span>Import JSON backup</span></label>
+                <input id="import-file" type="file" accept="application/json" hidden>
+                <button class="danger-btn" id="btn-reset-data" type="button"><ion-icon name="trash-outline"></ion-icon><span>Reset local data</span></button>
+              </div>
+              <div class="meta-block" style="margin-top:16px;">
+                <div class="meta-label">Storage</div>
+                <div class="meta-value" id="storage-status">Local browser storage (localStorage).</div>
+              </div>
+              <div class="meta-block" style="margin-top:12px;">
+                <div class="meta-label">About</div>
+                <div class="meta-value">Routines is a unified Transparency Interactive PWA: Location → Routine → Journal.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </ion-content>
+
+    <ion-footer class="app-footer">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="routine" type="button"><ion-icon name="repeat-outline"></ion-icon><span>Routine</span></button>
+        <button class="tab-btn" data-tab="history" type="button"><ion-icon name="book-outline"></ion-icon><span>History</span></button>
+      </div>
+    </ion-footer>
+  </div>
+
+  <dialog id="app-dialog" class="app-dialog">
+    <form method="dialog" class="dialog-form" id="dialog-form">
+      <div class="dialog-head">
+        <h3 id="dialog-title" class="dialog-title">Dialog</h3>
+      </div>
+      <div id="dialog-body" class="dialog-body"></div>
+      <div id="dialog-actions" class="dialog-actions"></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

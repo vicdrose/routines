@@ -89,13 +89,13 @@ function defaultState() {
     const r = {
       id: uid('rtn'), locationId: loc.id, name: label, createdAt: t, updatedAt: t,
       positions: [
-        { type: 'static', name: 'Position 1', activityId: snackRunStream.id, label: snackRunStream.name, description: 'Snack run, music discovery, and streaming.', objectives: 'Reset, discover music, complete snack/run/stream block.', dataToCollect: 'Discoveries, stream notes, standout tracks.', notes: '' },
-        { type: 'rotating', name: 'Position 2', label: 'Performance (with stream rotation)', activityIds: [freestyleKing.id, guitarStream.id, burpeethonStream.id] },
-        { type: 'rotating', name: 'Position 3', label: 'Open Study Hall (with YouTube staging / clipping)', activityIds: [techStudy.id, redPill.id, tarot.id] }
+        { id: uid('pos'), type: 'rotating', name: 'Position 1', label: 'Performance (with stream rotation)', activityIds: [freestyleKing.id, guitarStream.id, burpeethonStream.id] },
+        { id: uid('pos'), type: 'static', name: 'Position 2', activityId: snackRunStream.id, label: snackRunStream.name, description: 'Snack run, music discovery, and streaming.', objectives: 'Reset, discover music, complete snack/run/stream block.', dataToCollect: 'Discoveries, stream notes, standout tracks.', notes: '' },
+        { id: uid('pos'), type: 'rotating', name: 'Position 3', label: 'Open Study Hall (with YouTube staging / clipping)', activityIds: [techStudy.id, redPill.id, tarot.id] }
       ]
     };
     routines.push(r);
-    routineStates[r.id] = { routineId: r.id, currentPosition: 1, pos2Index: 0, pos3Index: 0, updatedAt: t };
+    routineStates[r.id] = { routineId: r.id, currentPosition: 1, rotationIndexes: { [r.positions[0].id]: 0, [r.positions[1].id]: 0, [r.positions[2].id]: 0 }, updatedAt: t };
     return r;
   }
   const milwaukeeR = makeRoutine('Milwaukee', 'Basement');
@@ -106,13 +106,55 @@ function defaultState() {
 
   return {
     version: 1,
-    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true, seedPatchV5Applied: true },
+    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true, seedPatchV5Applied: true, seedPatchV6Applied: true },
     locations, activities, locationInventories, routines, routineStates,
     cycles: [cycle],
     activeLocationId, activeRoutineId, activeCycleId: cycle.id,
     randomizerLists: {},
     ui: { historyLocationFilter: 'all', historyRoutineFilter: 'all', r1Category: 'Cover songs', lrCategory: 'Everything' }
   };
+}
+
+function posId(pos, fallbackIndex = 0) {
+  if (!pos.id) pos.id = uid('pos');
+  return pos.id;
+}
+function ensurePositionIds(routine) {
+  (routine.positions || []).forEach((p, i) => posId(p, i));
+  return routine;
+}
+function normalizeRoutineState(routine, rs) {
+  if (!rs) return rs;
+  if (!rs.rotationIndexes || typeof rs.rotationIndexes !== 'object') rs.rotationIndexes = {};
+  const positions = (routine?.positions || []);
+  positions.forEach((p, i) => {
+    const id = posId(p, i);
+    if (typeof rs.rotationIndexes[id] !== 'number') {
+      // legacy fallback
+      if (i === 1 && typeof rs.pos2Index === 'number') rs.rotationIndexes[id] = rs.pos2Index;
+      else if (i === 2 && typeof rs.pos3Index === 'number') rs.rotationIndexes[id] = rs.pos3Index;
+      else rs.rotationIndexes[id] = 0;
+    }
+    const len = Array.isArray(p.activityIds) ? p.activityIds.length : 0;
+    if (len > 0) rs.rotationIndexes[id] = ((rs.rotationIndexes[id] % len) + len) % len;
+    else rs.rotationIndexes[id] = 0;
+  });
+  const maxPos = Math.max(1, positions.length || 1);
+  if (typeof rs.currentPosition !== 'number' || rs.currentPosition < 1) rs.currentPosition = 1;
+  if (rs.currentPosition > maxPos) rs.currentPosition = maxPos;
+  return rs;
+}
+function getRotationIndex(rs, routine, posIndex) {
+  const pos = routine.positions[posIndex];
+  if (!pos) return 0;
+  normalizeRoutineState(routine, rs);
+  return rs.rotationIndexes[pos.id] || 0;
+}
+function setRotationIndex(rs, routine, posIndex, value) {
+  const pos = routine.positions[posIndex];
+  if (!pos) return;
+  normalizeRoutineState(routine, rs);
+  rs.rotationIndexes[pos.id] = value;
 }
 
 function makeInitialCycle(locationId, routineId, routineStates, routines, t = nowISO()) {
@@ -151,7 +193,11 @@ function migrateState(s) {
   if (!s.randomizerLists) s.randomizerLists = {};
   if (!s.ui) s.ui = {};
   s.locations.forEach(loc => { if (!s.locationInventories[loc.id]) s.locationInventories[loc.id] = s.activities.map(a => a.id); });
-  s.routines.forEach(r => { if (!s.routineStates[r.id]) s.routineStates[r.id] = { routineId: r.id, currentPosition: 1, pos2Index: 0, pos3Index: 0, updatedAt: nowISO() }; });
+  s.routines.forEach(r => {
+    ensurePositionIds(r);
+    if (!s.routineStates[r.id]) s.routineStates[r.id] = { routineId: r.id, currentPosition: 1, rotationIndexes: {}, updatedAt: nowISO() };
+    normalizeRoutineState(r, s.routineStates[r.id]);
+  });
   if (!s.activeLocationId && s.locations[0]) s.activeLocationId = s.locations[0].id;
   if (!s.activeRoutineId) { const r = s.routines.find(x => x.locationId === s.activeLocationId) || s.routines[0]; s.activeRoutineId = r ? r.id : null; }
   if (!s.activeCycleId || !s.cycles.find(c => c.id === s.activeCycleId)) {
@@ -163,6 +209,7 @@ function migrateState(s) {
   applyContentPatchV3(s);
   applyContentPatchV4(s);
   applyContentPatchV5(s);
+  applyContentPatchV6(s);
   return s;
 }
 
@@ -372,6 +419,31 @@ function applyContentPatchV4(s) {
   s.meta.seedPatchV4AppliedAt = nowISO();
 }
 
+// V6: swap Position 1 and Position 2 for the default Basement routine (user requested).
+function applyContentPatchV6(s) {
+  if (!s.meta) s.meta = {};
+  if (s.meta.seedPatchV6Applied) return;
+  let changed = false;
+  (s.routines || []).forEach(r => {
+    if (!Array.isArray(r.positions) || r.positions.length < 2) return;
+    const p1 = r.positions[0];
+    const p2 = r.positions[1];
+    const p1IsSnackStatic = p1 && p1.type === 'static' && ((p1.label||'').includes('Snack Run Stream') || (p1.name||'').includes('Position 1'));
+    const p2IsPerfRotating = p2 && p2.type === 'rotating' && (p2.label||'').includes('Performance');
+    if (p1IsSnackStatic && p2IsPerfRotating) {
+      r.positions[0] = p2;
+      r.positions[1] = p1;
+      r.positions[0].name = 'Position 1';
+      r.positions[1].name = 'Position 2';
+      // keep current slot number the same; contents swapped (slot-based).
+      r.updatedAt = nowISO();
+      changed = true;
+    }
+  });
+  s.meta.seedPatchV6Applied = true;
+  if (changed) s.meta.seedPatchV6AppliedAt = nowISO();
+}
+
 // V5: drop "Milwaukee" from the routine name — it is simply "Basement".
 function applyContentPatchV5(s) {
   if (!s.meta) s.meta = {};
@@ -417,8 +489,11 @@ function getActiveRoutine() {
   return r || null;
 }
 function getRoutineState(routineId) {
-  if (!state.routineStates[routineId]) state.routineStates[routineId] = { routineId, currentPosition: 1, pos2Index: 0, pos3Index: 0, updatedAt: nowISO() };
-  return state.routineStates[routineId];
+  const routine = state.routines.find(r => r.id === routineId);
+  if (!state.routineStates[routineId]) state.routineStates[routineId] = { routineId, currentPosition: 1, rotationIndexes: {}, updatedAt: nowISO() };
+  const rs = state.routineStates[routineId];
+  if (routine) normalizeRoutineState(routine, rs);
+  return rs;
 }
 function getActivity(id) { return state.activities.find(a => a.id === id) || null; }
 function getLocation(id) { return state.locations.find(l => l.id === id) || null; }
@@ -428,20 +503,20 @@ function getCurrentPositionData() {
   const routine = getActiveRoutine();
   if (!routine) return null;
   const rs = getRoutineState(routine.id);
-  const posIndex = Math.min(2, Math.max(0, (rs.currentPosition || 1) - 1));
+  const total = routine.positions.length;
+  const posIndex = Math.min(total - 1, Math.max(0, (rs.currentPosition || 1) - 1));
+  rs.currentPosition = posIndex + 1;
   const pos = routine.positions[posIndex];
   if (!pos) return null;
   if (pos.type === 'static') {
     const act = getActivity(pos.activityId);
-    return { position: posIndex + 1, type: 'static', name: pos.label || act?.name || 'Static activity', description: pos.description || act?.description || '', objectives: pos.objectives || act?.objectives || '', dataToCollect: pos.dataToCollect || act?.dataToCollect || '', notes: pos.notes || act?.notes || '', activityId: pos.activityId || null, arrayInfo: null };
+    return { position: posIndex + 1, positionIndex: posIndex, type: 'static', name: pos.label || act?.name || 'Static activity', description: pos.description || act?.description || '', objectives: pos.objectives || act?.objectives || '', dataToCollect: pos.dataToCollect || act?.dataToCollect || '', notes: pos.notes || act?.notes || '', activityId: pos.activityId || null, arrayInfo: null };
   }
   const arr = Array.isArray(pos.activityIds) ? pos.activityIds : [];
-  const idxKey = posIndex === 1 ? 'pos2Index' : 'pos3Index';
-  const idx = arr.length ? ((rs[idxKey] % arr.length) + arr.length) % arr.length : 0;
-  rs[idxKey] = idx;
+  const idx = arr.length ? getRotationIndex(rs, routine, posIndex) : 0;
   const actId = arr[idx];
   const act = actId ? getActivity(actId) : null;
-  return { position: posIndex + 1, type: 'rotating', name: act?.name || '(No activity in this slot)', description: act?.description || '', objectives: act?.objectives || '', dataToCollect: act?.dataToCollect || '', notes: act?.notes || '', activityId: actId || null, arrayInfo: { index: idx, length: arr.length, label: pos.label || pos.name } };
+  return { position: posIndex + 1, positionIndex: posIndex, type: 'rotating', name: act?.name || '(No activity in this slot)', description: act?.description || '', objectives: act?.objectives || '', dataToCollect: act?.dataToCollect || '', notes: act?.notes || '', activityId: actId || null, arrayInfo: { index: idx, length: arr.length, label: pos.label || pos.name } };
 }
 
 function recordCompletionForCurrentPosition() {
@@ -553,7 +628,7 @@ function renderRoutine() {
     return;
   }
   const rs = getRoutineState(routine.id);
-  $('position-badge').textContent = `Position ${cur.position} of 3`;
+  $('position-badge').textContent = `Position ${cur.position} of ${routine.positions.length}`;
   $('activity-kicker').textContent = cur.type === 'static' ? 'Static activity' : `Rotating activity · ${cur.arrayInfo?.label || ''}`;
   $('activity-name').textContent = cur.name;
   $('activity-desc').textContent = cur.description || 'No description.';
@@ -711,16 +786,17 @@ function renderLocations() {
 }
 
 function renderRoutineEditor() {
-  const locFilter = $('routine-location-filter');
-  const verFilter = $('routine-version-filter');
   const locId = state.ui.routineEditorLocationId || state.activeLocationId;
   state.ui.routineEditorLocationId = locId;
-  locFilter.innerHTML = state.locations.map(l => `<option value="${l.id}" ${l.id===locId?'selected':''}>${escapeHtml(l.name)}</option>`).join('');
-  const routines = state.routines.filter(r=>r.locationId===locId);
+  const locSel = $('routine-location-filter');
+  locSel.innerHTML = state.locations.map(l => `<option value="${l.id}" ${l.id===locId?'selected':''}>${escapeHtml(l.name)}</option>`).join('');
+  const locRoutines = state.routines.filter(r => r.locationId === locId);
+  const routineSel = $('routine-version-filter');
+  routineSel.innerHTML = locRoutines.map(r => `<option value="${r.id}" ${r.id===(state.ui.routineEditorRoutineId||state.activeRoutineId)?'selected':''}>${escapeHtml(r.name)}</option>`).join('') || '<option value="">No routines</option>';
   let routineId = state.ui.routineEditorRoutineId;
-  if (!routineId || !routines.find(r=>r.id===routineId)) routineId = (routines[0] && routines[0].id) || null;
+  if (!routineId || !locRoutines.find(r=>r.id===routineId)) routineId = (state.activeRoutineId && locRoutines.find(r=>r.id===state.activeRoutineId)) ? state.activeRoutineId : (locRoutines[0]?.id || null);
   state.ui.routineEditorRoutineId = routineId;
-  verFilter.innerHTML = routines.map(r => `<option value="${r.id}" ${r.id===routineId?'selected':''}>${escapeHtml(r.name)}</option>`).join('') || '<option value="">No routines</option>';
+  routineSel.value = routineId || '';
 
   const container = $('routine-editor-content');
   if (!routineId) { container.innerHTML = '<div class="empty-state">No routine versions for this location yet. Create one.</div>'; return; }
@@ -731,7 +807,7 @@ function renderRoutineEditor() {
     <div class="manage-item">
       <div class="manage-main">
         <div class="manage-title">${escapeHtml(routine.name)} ${routine.id===state.activeRoutineId ? '<span class="pill">Active</span>' : ''}</div>
-        <div class="manage-sub">Location: ${escapeHtml(getLocation(routine.locationId)?.name||'')} · Current position: ${rs.currentPosition} · Pos2 index: ${rs.pos2Index+1} · Pos3 index: ${rs.pos3Index+1}</div>
+        <div class="manage-sub">Location: ${escapeHtml(getLocation(routine.locationId)?.name||'')} · Current position: ${rs.currentPosition} of ${routine.positions.length}</div>
       </div>
       <div class="manage-actions">
         <button class="small-primary-btn" data-action="set-active-routine" data-id="${routine.id}">Set active</button>
@@ -740,20 +816,28 @@ function renderRoutineEditor() {
         <button class="icon-btn danger" data-action="delete-routine" data-id="${routine.id}" title="Delete"><ion-icon name="trash-outline"></ion-icon></button>
       </div>
     </div>
+    <div class="field-help" style="margin:10px 2px 0;">Drag-free reorder: use ↑/↓ on each position to change the routine order. The current position follows the same slot number.</div>
     ${routine.positions.map((pos, idx) => renderPositionEditor(routine, pos, idx, rs)).join('')}
   `;
 }
 
 function renderPositionEditor(routine, pos, idx, rs) {
-  const posNum = idx+1;
+  const posNum = idx + 1;
+  const total = routine.positions.length;
+  const isCurrent = rs.currentPosition === posNum;
+  const moveBtns = `
+      <button class="mini-btn" data-action="move-position" data-dir="up" data-routine="${routine.id}" data-pos="${idx}" title="Move position up" ${idx===0?'disabled':''}>↑</button>
+      <button class="mini-btn" data-action="move-position" data-dir="down" data-routine="${routine.id}" data-pos="${idx}" title="Move position down" ${idx===total-1?'disabled':''}>↓</button>`;
+
   if (pos.type === 'static') {
     return `
-      <div class="pos-editor">
+      <div class="pos-editor ${isCurrent ? 'is-current-pos' : ''}">
         <div class="pos-editor-head">
           <div>
-            <div class="pos-editor-title">Position ${posNum} · Static</div>
+            <div class="pos-editor-title">Position ${posNum} · Static ${isCurrent ? '<span class="pill">Current</span>' : ''}</div>
             <div class="pos-editor-sub">This position stays the same unless you edit it.</div>
           </div>
+          <div class="manage-actions">${moveBtns}</div>
         </div>
         <div class="inline-form">
           <div class="field"><label>Activity name</label><input class="text-input" data-action="set-static-field" data-field="label" data-routine="${routine.id}" data-pos="${idx}" value="${escapeHtml(pos.label||'')}" placeholder="Type the fixed activity"></div>
@@ -766,16 +850,18 @@ function renderPositionEditor(routine, pos, idx, rs) {
         </div>
       </div>`;
   }
+
   const arr = pos.activityIds || [];
-  const currentIdx = idx === 1 ? rs.pos2Index : rs.pos3Index;
+  const currentIdx = getRotationIndex(rs, routine, idx);
   return `
-    <div class="pos-editor">
+    <div class="pos-editor ${isCurrent ? 'is-current-pos' : ''}">
       <div class="pos-editor-head">
         <div>
-          <div class="pos-editor-title">Position ${posNum} · Rotating array</div>
-          <div class="pos-editor-sub">${escapeHtml(pos.label||pos.name||'')} · Current index ${arr.length ? ( (currentIdx % arr.length + arr.length) % arr.length + 1) : 0} of ${arr.length}</div>
+          <div class="pos-editor-title">Position ${posNum} · Rotating array ${isCurrent ? '<span class="pill">Current</span>' : ''}</div>
+          <div class="pos-editor-sub">${escapeHtml(pos.label||pos.name||'')} · Current index ${arr.length ? (currentIdx + 1) : 0} of ${arr.length}</div>
         </div>
         <div class="manage-actions">
+          ${moveBtns}
           <button class="icon-btn" data-action="reset-array-index" data-routine="${routine.id}" data-pos="${idx}" title="Reset index"><ion-icon name="refresh-outline"></ion-icon></button>
         </div>
       </div>
@@ -810,14 +896,12 @@ function renderPositionEditor(routine, pos, idx, rs) {
       <div class="field" style="margin-top:8px;">
         <label>Set current index (1-based)</label>
         <div class="form-row">
-          <input class="text-input" type="number" min="1" max="${Math.max(1,arr.length)}" value="${arr.length ? ((currentIdx % arr.length + arr.length) % arr.length + 1) : 1}" id="set-index-${routine.id}-${idx}" style="max-width:140px;">
+          <input class="text-input" type="number" min="1" max="${Math.max(1,arr.length)}" value="${arr.length ? (currentIdx + 1) : 1}" id="set-index-${routine.id}-${idx}" style="max-width:140px;">
           <button class="secondary-btn" data-action="set-array-index" data-routine="${routine.id}" data-pos="${idx}" style="flex:0 0 auto;">Set index</button>
         </div>
       </div>
     </div>`;
 }
-
-/* Randomizers + events + boot */
 
 function getR1Categories() {
   return [
@@ -970,8 +1054,10 @@ async function duplicateLocation(id) {
   // duplicate routines too
   state.routines.filter(r=>r.locationId===loc.id).forEach(r => {
     const nr = { ...clone(r), id: uid('rtn'), locationId: newLoc.id, name: r.name, createdAt: nowISO(), updatedAt: nowISO() };
+    (nr.positions||[]).forEach(p => { p.id = uid('pos'); });
     state.routines.push(nr);
-    state.routineStates[nr.id] = { routineId: nr.id, currentPosition:1, pos2Index:0, pos3Index:0, updatedAt: nowISO() };
+    state.routineStates[nr.id] = { routineId: nr.id, currentPosition:1, rotationIndexes:{}, updatedAt: nowISO() };
+    normalizeRoutineState(nr, state.routineStates[nr.id]);
   });
   saveState(); render(); toast('Location duplicated.');
 }
@@ -1012,12 +1098,13 @@ async function addRoutine() {
   if (!name) return;
   const t = nowISO();
   const r = { id: uid('rtn'), locationId: locId, name, createdAt: t, updatedAt: t, positions: [
-    { type:'static', name:'Position 1', activityId: null, label:'', description:'', objectives:'', dataToCollect:'', notes:'' },
-    { type:'rotating', name:'Position 2', label:'Core activity rotation', activityIds:[] },
-    { type:'rotating', name:'Position 3', label:'Sleep-related rotation', activityIds:[] }
+    { id: uid('pos'), type:'static', name:'Position 1', activityId: null, label:'', description:'', objectives:'', dataToCollect:'', notes:'' },
+    { id: uid('pos'), type:'rotating', name:'Position 2', label:'Core activity rotation', activityIds:[] },
+    { id: uid('pos'), type:'rotating', name:'Position 3', label:'Sleep-related rotation', activityIds:[] }
   ]};
   state.routines.push(r);
-  state.routineStates[r.id] = { routineId:r.id, currentPosition:1, pos2Index:0, pos3Index:0, updatedAt:t };
+  state.routineStates[r.id] = { routineId:r.id, currentPosition:1, rotationIndexes: {}, updatedAt:t };
+  normalizeRoutineState(r, state.routineStates[r.id]);
   state.ui.routineEditorRoutineId = r.id;
   saveState(); render(); toast('Routine created.');
 }
@@ -1032,8 +1119,10 @@ async function duplicateRoutine(id) {
   const name = await promptText({ title:'Duplicate routine', label:'New name', value:`${r.name} (copy)` });
   if (!name) return;
   const nr = { ...clone(r), id: uid('rtn'), name, createdAt: nowISO(), updatedAt: nowISO() };
+  (nr.positions||[]).forEach(p => { p.id = uid('pos'); });
   state.routines.push(nr);
-  state.routineStates[nr.id] = { routineId:nr.id, currentPosition:1, pos2Index:0, pos3Index:0, updatedAt: nowISO() };
+  state.routineStates[nr.id] = { routineId:nr.id, currentPosition:1, rotationIndexes:{}, updatedAt: nowISO() };
+  normalizeRoutineState(nr, state.routineStates[nr.id]);
   state.ui.routineEditorRoutineId = nr.id;
   saveState(); render(); toast('Routine duplicated.');
 }
@@ -1066,44 +1155,42 @@ async function handleNext() {
   const rs = getRoutineState(routine.id);
   const cur = getCurrentPositionData();
   if (!cur) return;
+  const last = cur.position >= routine.positions.length;
 
-  if (cur.position === 3) {
+  if (last) {
     const ok = await confirmDialog({
       title: 'Complete routine loop?',
-      message: 'This will mark the current Position 3 activity as completed, advance Position 3 to its next rotation item, and end the current operating cycle (same as sleep transition). A new cycle will begin at Position 1.',
+      message: `This will mark the current Position ${cur.position} activity as completed, advance its rotation (if it rotates), and end the current operating cycle. A new cycle will begin at Position 1.`,
       confirmLabel: 'Complete & start next cycle'
     });
     if (!ok) return;
-    // Record completion of position 3 activity
     recordCompletionForCurrentPosition();
-    // Advance position 3 index for next time
-    const pos3 = routine.positions[2];
-    if (pos3 && pos3.type === 'rotating' && pos3.activityIds.length) {
-      rs.pos3Index = ((rs.pos3Index % pos3.activityIds.length) + pos3.activityIds.length + 1) % pos3.activityIds.length;
+    const pos = routine.positions[cur.positionIndex];
+    if (pos && pos.type === 'rotating' && (pos.activityIds || []).length) {
+      const len = pos.activityIds.length;
+      const nextIdx = ((getRotationIndex(rs, routine, cur.positionIndex) % len) + len + 1) % len;
+      setRotationIndex(rs, routine, cur.positionIndex, nextIdx);
     }
-    // Return to position 1
     rs.currentPosition = 1;
     rs.updatedAt = nowISO();
     saveState();
-    // Transition cycle (routine complete)
     transitionCycle({ endedBy: 'routine-complete' });
     return;
   }
 
   const ok = await confirmDialog({
     title: 'Move to next position?',
-    message: `Mark “${cur.name}” as completed for this cycle and move to Position ${cur.position + 1}?`,
+    message: `Mark "${cur.name}" as completed for this cycle and move to Position ${cur.position + 1}?`,
     confirmLabel: 'Next'
   });
   if (!ok) return;
 
   recordCompletionForCurrentPosition();
-  // If leaving a rotating position (pos2), advance its index
-  if (cur.position === 2) {
-    const pos2 = routine.positions[1];
-    if (pos2 && pos2.type === 'rotating' && pos2.activityIds.length) {
-      rs.pos2Index = ((rs.pos2Index % pos2.activityIds.length) + pos2.activityIds.length + 1) % pos2.activityIds.length;
-    }
+  const pos = routine.positions[cur.positionIndex];
+  if (pos && pos.type === 'rotating' && (pos.activityIds || []).length) {
+    const len = pos.activityIds.length;
+    const nextIdx = ((getRotationIndex(rs, routine, cur.positionIndex) % len) + len + 1) % len;
+    setRotationIndex(rs, routine, cur.positionIndex, nextIdx);
   }
   rs.currentPosition = cur.position + 1;
   rs.updatedAt = nowISO();
@@ -1126,7 +1213,7 @@ async function handleSleep() {
   const cur = getCurrentPositionData();
   const ok = await confirmDialog({
     title: "I'm going to sleep",
-    message: `End the current operating cycle now${cur ? ` at Position ${cur.position} (“${cur.name}”)` : ''}? This uses the same cycle transition as completing the routine loop, but it will NOT advance the current rotation index or mark unfinished positions as completed.`,
+    message: `End the current operating cycle now${cur ? ` at Position ${cur.position} ("${cur.name}")` : ''}? This uses the same cycle transition as completing the routine loop, but it will NOT advance the current rotation index or mark unfinished positions as completed.`,
     confirmLabel: 'End cycle & sleep'
   });
   if (!ok) return;
@@ -1137,13 +1224,12 @@ async function handleResetPosition() {
   const routine = getActiveRoutine(); if (!routine) return;
   const rs = getRoutineState(routine.id);
   const cur = getCurrentPositionData();
-  const ok = await confirmDialog({ title:'Reset rotation?', message:`Reset the current position's rotation/index state? (Position 1 is static; Position 2/3 indexes can be reset.)`, confirmLabel:'Reset' });
+  const ok = await confirmDialog({ title:'Reset position?', message:"Reset the current position's rotation index (if any) and return to Position 1?", confirmLabel:'Reset' });
   if (!ok) return;
-  if (cur && cur.position === 2) rs.pos2Index = 0;
-  if (cur && cur.position === 3) rs.pos3Index = 0;
+  if (cur && cur.type === 'rotating') setRotationIndex(rs, routine, cur.positionIndex, 0);
   rs.currentPosition = 1;
   rs.updatedAt = nowISO();
-  saveState(); render(); toast('Routine position reset.');
+  saveState(); render(); toast('Position reset to 1.');
 }
 
 /* ---------- Event wiring ---------- */
@@ -1253,7 +1339,7 @@ function handleDelegatedClick(e) {
   if (action === 'reset-array-index') {
     const r = getRoutine(btn.dataset.routine); if (!r) return;
     const rs = getRoutineState(r.id); const pos = Number(btn.dataset.pos);
-    if (pos===1) rs.pos2Index = 0; if (pos===2) rs.pos3Index = 0;
+    setRotationIndex(rs, r, pos, 0);
     rs.updatedAt = nowISO(); saveState(); render(); toast('Index reset.'); return;
   }
   if (action === 'remove-array-item') {
@@ -1261,10 +1347,9 @@ function handleDelegatedClick(e) {
     const pos = Number(btn.dataset.pos); const idx = Number(btn.dataset.index);
     const arr = r.positions[pos].activityIds || [];
     arr.splice(idx,1);
-    // clamp index
     const rs = getRoutineState(r.id);
-    if (pos===1) rs.pos2Index = Math.max(0, Math.min(rs.pos2Index, Math.max(0, arr.length-1)));
-    if (pos===2) rs.pos3Index = Math.max(0, Math.min(rs.pos3Index, Math.max(0, arr.length-1)));
+    const curIdx = getRotationIndex(rs, r, pos);
+    setRotationIndex(rs, r, pos, Math.max(0, Math.min(curIdx, Math.max(0, arr.length-1))));
     r.updatedAt = nowISO(); saveState(); render(); return;
   }
   if (action === 'move-array-item') {
@@ -1275,6 +1360,16 @@ function handleDelegatedClick(e) {
     if (ni < 0 || ni >= arr.length) return;
     [arr[idx], arr[ni]] = [arr[ni], arr[idx]];
     r.updatedAt = nowISO(); saveState(); render(); return;
+  }
+  if (action === 'move-position') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const pos = Number(btn.dataset.pos); const dir = btn.dataset.dir;
+    const ni = dir==='up' ? pos-1 : pos+1;
+    if (ni < 0 || ni >= r.positions.length) return;
+    const rs = getRoutineState(r.id);
+    [r.positions[pos], r.positions[ni]] = [r.positions[ni], r.positions[pos]];
+    // currentPosition stays on the same slot number (the slot's contents changed).
+    rs.updatedAt = nowISO(); r.updatedAt = nowISO(); saveState(); render(); toast('Position moved.'); return;
   }
   if (action === 'add-array-text') {
     const r = getRoutine(btn.dataset.routine); if (!r) return;
@@ -1293,8 +1388,7 @@ function handleDelegatedClick(e) {
     if (isNaN(val) || val < 1) val = 1;
     if (val > arr.length) val = arr.length;
     const rs = getRoutineState(r.id);
-    if (pos===1) rs.pos2Index = val - 1;
-    if (pos===2) rs.pos3Index = val - 1;
+    setRotationIndex(rs, r, pos, val - 1);
     rs.updatedAt = nowISO(); saveState(); render(); toast('Index updated.'); return;
   }
   if (action === 'r1-cat') { state.ui.r1Category = btn.dataset.name; renderRandomizerOne(); return; }

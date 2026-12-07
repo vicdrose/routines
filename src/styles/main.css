@@ -193,6 +193,8 @@ ion-menu-button { display: inline-block; }
 /* Routine editor */
 .routine-editor { display:flex; flex-direction:column; gap:14px; }
 .pos-editor { background:#f7fbf9; border:1px solid #d7e8e1; border-radius:14px; padding:14px; }
+.pos-editor.is-current-pos { border-color:#9fd7c7; box-shadow: 0 0 0 2px rgba(47,122,107,0.08); }
+.mini-btn:disabled { opacity:0.45; cursor:not-allowed; }
 .pos-editor-head { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; margin-bottom:10px; flex-wrap:wrap; }
 .pos-editor-title { font-weight:700; color:var(--ink); }
 .pos-editor-sub { font-size:0.78rem; color:var(--ink-muted); margin-top:3px; }

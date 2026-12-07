@@ -107,6 +107,10 @@ ion-menu-button { display: inline-block; }
 .meta-label { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-muted); font-weight:700; margin-bottom:6px; }
 .meta-value { color:var(--ink); line-height:1.5; white-space:pre-wrap; font-size:0.94rem; }
 .notes-block { margin-top:12px; }
+.pick-row { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-top:12px; padding:12px 12px; background:#f3faf7; border:1px solid #d7e8e1; border-radius:12px; }
+.pick-name { font-weight:700; color:var(--ink); margin-top:2px; }
+.pick-main { min-width:0; flex:1; }
+.pick-row .small-primary-btn { flex:0 0 auto; white-space:nowrap; }
 .array-meta { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:14px; padding-top:12px; border-top:1px dashed #cfe0d9; font-size:0.82rem; color:var(--ink-muted); flex-wrap:wrap; }
 .link-btn { background:none; border:none; color:var(--accent); font-weight:700; padding:4px 0; text-decoration:underline; text-underline-offset:3px; }
 
@@ -208,6 +212,9 @@ ion-menu-button { display: inline-block; }
 .direct-add-row { display:flex; gap:8px; align-items:stretch; }
 .direct-add-row .text-input { flex:1; min-width:0; }
 .direct-add-row .small-primary-btn { flex:0 0 auto; min-height:46px; }
+
+.subpick-block { margin-top:14px; padding-top:12px; border-top:1px dashed #cfe0d9; }
+.subpick-head { margin-bottom:8px; }
 .mini-btn { background:none; border:1px solid #d7e6e0; color:var(--ink-muted); width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font-size:14px; }
 .mini-btn:hover { background:#f2f8f6; color:var(--ink); }
 .mini-btn.danger:hover { color:var(--danger); background:var(--danger-soft); }

@@ -90,7 +90,7 @@ function defaultState() {
       id: uid('rtn'), locationId: loc.id, name: label, createdAt: t, updatedAt: t,
       positions: [
         { id: uid('pos'), type: 'rotating', name: 'Position 1', label: 'Performance (with stream rotation)', activityIds: [freestyleKing.id, guitarStream.id, burpeethonStream.id] },
-        { id: uid('pos'), type: 'static', name: 'Position 2', activityId: snackRunStream.id, label: snackRunStream.name, description: 'Snack run, music discovery, and streaming.', objectives: 'Reset, discover music, complete snack/run/stream block.', dataToCollect: 'Discoveries, stream notes, standout tracks.', notes: '' },
+        { id: uid('pos'), type: 'static', name: 'Position 2', activityId: snackRunStream.id, label: snackRunStream.name, description: 'Snack run, music discovery, and streaming.', objectives: 'Reset, discover music, complete snack/run/stream block.', dataToCollect: 'Discoveries, stream notes, standout tracks.', notes: '', pickIds: [techStudy.id, redPill.id, tarot.id] },
         { id: uid('pos'), type: 'rotating', name: 'Position 3', label: 'Open Study Hall (with YouTube staging / clipping)', activityIds: [techStudy.id, redPill.id, tarot.id] }
       ]
     };
@@ -106,7 +106,7 @@ function defaultState() {
 
   return {
     version: 1,
-    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true, seedPatchV5Applied: true, seedPatchV6Applied: true },
+    meta: { app: APP_NAME, createdAt: t, updatedAt: t, seedPatchV2Applied: true, seedPatchV3Applied: true, seedPatchV4Applied: true, seedPatchV5Applied: true, seedPatchV6Applied: true, seedPatchV7Applied: true },
     locations, activities, locationInventories, routines, routineStates,
     cycles: [cycle],
     activeLocationId, activeRoutineId, activeCycleId: cycle.id,
@@ -126,9 +126,12 @@ function ensurePositionIds(routine) {
 function normalizeRoutineState(routine, rs) {
   if (!rs) return rs;
   if (!rs.rotationIndexes || typeof rs.rotationIndexes !== 'object') rs.rotationIndexes = {};
+  if (!rs.pickIndexes || typeof rs.pickIndexes !== 'object') rs.pickIndexes = {};
   const positions = (routine?.positions || []);
   positions.forEach((p, i) => {
     const id = posId(p, i);
+    if (!Array.isArray(p.activityIds)) p.activityIds = Array.isArray(p.activityIds) ? p.activityIds : [];
+    if (!Array.isArray(p.pickIds)) p.pickIds = Array.isArray(p.pickIds) ? p.pickIds : [];
     if (typeof rs.rotationIndexes[id] !== 'number') {
       // legacy fallback
       if (i === 1 && typeof rs.pos2Index === 'number') rs.rotationIndexes[id] = rs.pos2Index;
@@ -138,12 +141,30 @@ function normalizeRoutineState(routine, rs) {
     const len = Array.isArray(p.activityIds) ? p.activityIds.length : 0;
     if (len > 0) rs.rotationIndexes[id] = ((rs.rotationIndexes[id] % len) + len) % len;
     else rs.rotationIndexes[id] = 0;
+
+    if (typeof rs.pickIndexes[id] !== 'number') rs.pickIndexes[id] = 0;
+    const plen = Array.isArray(p.pickIds) ? p.pickIds.length : 0;
+    if (plen > 0) rs.pickIndexes[id] = ((rs.pickIndexes[id] % plen) + plen) % plen;
+    else rs.pickIndexes[id] = 0;
   });
   const maxPos = Math.max(1, positions.length || 1);
   if (typeof rs.currentPosition !== 'number' || rs.currentPosition < 1) rs.currentPosition = 1;
   if (rs.currentPosition > maxPos) rs.currentPosition = maxPos;
   return rs;
 }
+function getPickIndex(rs, routine, posIndex) {
+  const pos = routine.positions[posIndex];
+  if (!pos) return 0;
+  normalizeRoutineState(routine, rs);
+  return rs.pickIndexes[pos.id] || 0;
+}
+function setPickIndex(rs, routine, posIndex, value) {
+  const pos = routine.positions[posIndex];
+  if (!pos) return;
+  normalizeRoutineState(routine, rs);
+  rs.pickIndexes[pos.id] = value;
+}
+
 function getRotationIndex(rs, routine, posIndex) {
   const pos = routine.positions[posIndex];
   if (!pos) return 0;
@@ -210,6 +231,7 @@ function migrateState(s) {
   applyContentPatchV4(s);
   applyContentPatchV5(s);
   applyContentPatchV6(s);
+  applyContentPatchV7(s);
   return s;
 }
 
@@ -419,6 +441,29 @@ function applyContentPatchV4(s) {
   s.meta.seedPatchV4AppliedAt = nowISO();
 }
 
+// V7: ensure Snack Run position has YouTube/random picks (Tech Study / Red Pill / Tarot).
+function applyContentPatchV7(s) {
+  if (!s.meta) s.meta = {};
+  if (s.meta.seedPatchV7Applied) return;
+  const byName = (name) => (s.activities||[]).find(a => (a.name||'').toLowerCase() === name.toLowerCase());
+  const techStudy = byName('Tech Study (Blender / AI)');
+  const redPill = byName('Red Pill');
+  const tarot = byName('Tarot');
+  const pickIds = [techStudy, redPill, tarot].filter(Boolean).map(a => a.id);
+  let changed = false;
+  (s.routines||[]).forEach(r => {
+    (r.positions||[]).forEach(p => {
+      const isSnack = ((p.label||'').includes('Snack Run Stream') || (p.description||'').toLowerCase().includes('snack run'));
+      if (isSnack && (!Array.isArray(p.pickIds) || p.pickIds.length === 0) && pickIds.length) {
+        p.pickIds = pickIds.slice();
+        changed = true;
+      }
+    });
+  });
+  s.meta.seedPatchV7Applied = true;
+  if (changed) s.meta.seedPatchV7AppliedAt = nowISO();
+}
+
 // V6: swap Position 1 and Position 2 for the default Basement routine (user requested).
 function applyContentPatchV6(s) {
   if (!s.meta) s.meta = {};
@@ -431,6 +476,14 @@ function applyContentPatchV6(s) {
     const p1IsSnackStatic = p1 && p1.type === 'static' && ((p1.label||'').includes('Snack Run Stream') || (p1.name||'').includes('Position 1'));
     const p2IsPerfRotating = p2 && p2.type === 'rotating' && (p2.label||'').includes('Performance');
     if (p1IsSnackStatic && p2IsPerfRotating) {
+      // Add YouTube picks to Snack Run before swapping, if missing
+      if (!Array.isArray(p1.pickIds) || p1.pickIds.length === 0) {
+        const techStudy = s.activities.find(a => a.name === 'Tech Study (Blender / AI)');
+        const redPill = s.activities.find(a => a.name === 'Red Pill');
+        const tarot = s.activities.find(a => a.name === 'Tarot');
+        const pickIds = [techStudy, redPill, tarot].filter(Boolean).map(a => a.id);
+        if (pickIds.length) p1.pickIds = pickIds;
+      }
       r.positions[0] = p2;
       r.positions[1] = p1;
       r.positions[0].name = 'Position 1';
@@ -508,15 +561,21 @@ function getCurrentPositionData() {
   rs.currentPosition = posIndex + 1;
   const pos = routine.positions[posIndex];
   if (!pos) return null;
+  const pickIds = Array.isArray(pos.pickIds) ? pos.pickIds : [];
+  const pickIdx = pickIds.length ? getPickIndex(rs, routine, posIndex) : 0;
+  const pickId = pickIds[pickIdx] || null;
+  const pickAct = pickId ? getActivity(pickId) : null;
+  const pick = pickIds.length ? { id: pickId, name: pickAct?.name || '(pick)', index: pickIdx, length: pickIds.length } : null;
+
   if (pos.type === 'static') {
     const act = getActivity(pos.activityId);
-    return { position: posIndex + 1, positionIndex: posIndex, type: 'static', name: pos.label || act?.name || 'Static activity', description: pos.description || act?.description || '', objectives: pos.objectives || act?.objectives || '', dataToCollect: pos.dataToCollect || act?.dataToCollect || '', notes: pos.notes || act?.notes || '', activityId: pos.activityId || null, arrayInfo: null };
+    return { position: posIndex + 1, positionIndex: posIndex, type: 'static', name: pos.label || act?.name || 'Static activity', description: pos.description || act?.description || '', objectives: pos.objectives || act?.objectives || '', dataToCollect: pos.dataToCollect || act?.dataToCollect || '', notes: pos.notes || act?.notes || '', activityId: pos.activityId || null, arrayInfo: null, pick };
   }
   const arr = Array.isArray(pos.activityIds) ? pos.activityIds : [];
   const idx = arr.length ? getRotationIndex(rs, routine, posIndex) : 0;
   const actId = arr[idx];
   const act = actId ? getActivity(actId) : null;
-  return { position: posIndex + 1, positionIndex: posIndex, type: 'rotating', name: act?.name || '(No activity in this slot)', description: act?.description || '', objectives: act?.objectives || '', dataToCollect: act?.dataToCollect || '', notes: act?.notes || '', activityId: actId || null, arrayInfo: { index: idx, length: arr.length, label: pos.label || pos.name } };
+  return { position: posIndex + 1, positionIndex: posIndex, type: 'rotating', name: act?.name || '(No activity in this slot)', description: act?.description || '', objectives: act?.objectives || '', dataToCollect: act?.dataToCollect || '', notes: act?.notes || '', activityId: actId || null, arrayInfo: { index: idx, length: arr.length, label: pos.label || pos.name }, pick };
 }
 
 function recordCompletionForCurrentPosition() {
@@ -643,11 +702,22 @@ function renderRoutine() {
     am.style.display = 'flex';
     $('array-index-label').textContent = `Static position (does not rotate)`;
   }
+  const pickRow = $('pick-row');
+  if (cur.pick) {
+    pickRow.style.display = 'flex';
+    $('pick-name').textContent = cur.pick.name;
+    $('pick-meta').textContent = `Pick ${cur.pick.index + 1} of ${cur.pick.length}`;
+  } else {
+    pickRow.style.display = 'none';
+  }
+
   // progress
   for (let i=1;i<=3;i++){
     const seg = $(`prog-${i}`);
+    if (!seg) continue;
     seg.classList.toggle('active', i === cur.position);
     seg.classList.toggle('done', i < cur.position);
+    seg.style.display = i <= routine.positions.length ? '' : 'none';
   }
 }
 
@@ -816,8 +886,9 @@ function renderRoutineEditor() {
         <button class="icon-btn danger" data-action="delete-routine" data-id="${routine.id}" title="Delete"><ion-icon name="trash-outline"></ion-icon></button>
       </div>
     </div>
-    <div class="field-help" style="margin:10px 2px 0;">Drag-free reorder: use ↑/↓ on each position to change the routine order. The current position follows the same slot number.</div>
+    <div class="field-help" style="margin:10px 2px 0;">Reorder with ↑/↓. Add/remove positions, change type, and edit picks as needed.</div>
     ${routine.positions.map((pos, idx) => renderPositionEditor(routine, pos, idx, rs)).join('')}
+    <div style="margin-top:12px;"><button class="secondary-btn" data-action="add-position" data-routine="${routine.id}" type="button"><ion-icon name="add-outline"></ion-icon><span>Add position</span></button></div>
   `;
 }
 
@@ -827,7 +898,59 @@ function renderPositionEditor(routine, pos, idx, rs) {
   const isCurrent = rs.currentPosition === posNum;
   const moveBtns = `
       <button class="mini-btn" data-action="move-position" data-dir="up" data-routine="${routine.id}" data-pos="${idx}" title="Move position up" ${idx===0?'disabled':''}>↑</button>
-      <button class="mini-btn" data-action="move-position" data-dir="down" data-routine="${routine.id}" data-pos="${idx}" title="Move position down" ${idx===total-1?'disabled':''}>↓</button>`;
+      <button class="mini-btn" data-action="move-position" data-dir="down" data-routine="${routine.id}" data-pos="${idx}" title="Move position down" ${idx===total-1?'disabled':''}>↓</button>
+      <button class="mini-btn danger" data-action="delete-position" data-routine="${routine.id}" data-pos="${idx}" title="Delete position">✕</button>`;
+
+  const typeSel = `
+    <div class="field" style="max-width:220px;">
+      <label>Position type</label>
+      <select class="select-input" data-action="set-position-type" data-routine="${routine.id}" data-pos="${idx}">
+        <option value="static" ${pos.type==='static'?'selected':''}>Static</option>
+        <option value="rotating" ${pos.type==='rotating'?'selected':''}>Rotating array</option>
+      </select>
+    </div>`;
+
+  const picks = Array.isArray(pos.pickIds) ? pos.pickIds : [];
+  const pickIdx = getPickIndex(rs, routine, idx);
+  const picksBlock = `
+      <div class="subpick-block">
+        <div class="subpick-head">
+          <div>
+            <div class="meta-label">Random picks (optional)</div>
+            <div class="muted small">Use this for “what to watch/listen to” during this position. Shows a Roll button on the routine card.</div>
+          </div>
+        </div>
+        <div class="array-list">
+          ${picks.map((id, i) => {
+            const a = getActivity(id);
+            return `<div class="array-row">
+              <div class="ar-index">${i+1}</div>
+              <input class="text-input array-name-input" type="text" maxlength="240"
+                data-action="set-pick-item-name"
+                data-routine="${routine.id}" data-pos="${idx}" data-index="${i}"
+                value="${escapeHtml(a?.name || '')}" placeholder="Pick name">
+              <div class="ar-actions">
+                <button class="mini-btn" data-action="move-pick-item" data-dir="up" data-routine="${routine.id}" data-pos="${idx}" data-index="${i}" title="Up">↑</button>
+                <button class="mini-btn" data-action="move-pick-item" data-dir="down" data-routine="${routine.id}" data-pos="${idx}" data-index="${i}" title="Down">↓</button>
+                <button class="mini-btn danger" data-action="remove-pick-item" data-routine="${routine.id}" data-pos="${idx}" data-index="${i}" title="Remove">✕</button>
+              </div>
+            </div>`;
+          }).join('') || '<div class="empty-state">No random picks yet.</div>'}
+        </div>
+        <div class="direct-add-row" style="margin-top:10px;">
+          <input id="direct-pick-add-${routine.id}-${idx}" class="text-input" type="text" maxlength="240"
+            data-action="direct-add-pick-input" data-routine="${routine.id}" data-pos="${idx}"
+            placeholder="Type a pick option (e.g. Tech Study (Blender / AI))">
+          <button class="small-primary-btn" data-action="add-pick-text" data-routine="${routine.id}" data-pos="${idx}">Add pick</button>
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label>Current pick index (1-based)</label>
+          <div class="form-row">
+            <input class="text-input" type="number" min="1" max="${Math.max(1,picks.length)}" value="${picks.length ? (pickIdx + 1) : 1}" id="set-pick-index-${routine.id}-${idx}" style="max-width:140px;">
+            <button class="secondary-btn" data-action="set-pick-index" data-routine="${routine.id}" data-pos="${idx}" style="flex:0 0 auto;">Set pick</button>
+          </div>
+        </div>
+      </div>`;
 
   if (pos.type === 'static') {
     return `
@@ -839,6 +962,7 @@ function renderPositionEditor(routine, pos, idx, rs) {
           </div>
           <div class="manage-actions">${moveBtns}</div>
         </div>
+        ${typeSel}
         <div class="inline-form">
           <div class="field"><label>Activity name</label><input class="text-input" data-action="set-static-field" data-field="label" data-routine="${routine.id}" data-pos="${idx}" value="${escapeHtml(pos.label||'')}" placeholder="Type the fixed activity"></div>
           <div class="field"><label>Description</label><textarea class="text-area" rows="2" data-action="set-static-field" data-field="description" data-routine="${routine.id}" data-pos="${idx}" placeholder="What happens in this position?">${escapeHtml(pos.description||'')}</textarea></div>
@@ -848,6 +972,7 @@ function renderPositionEditor(routine, pos, idx, rs) {
           </div>
           <div class="field"><label>Notes</label><input class="text-input" data-action="set-static-field" data-field="notes" data-routine="${routine.id}" data-pos="${idx}" value="${escapeHtml(pos.notes||'')}"></div>
         </div>
+        ${picksBlock}
       </div>`;
   }
 
@@ -865,6 +990,7 @@ function renderPositionEditor(routine, pos, idx, rs) {
           <button class="icon-btn" data-action="reset-array-index" data-routine="${routine.id}" data-pos="${idx}" title="Reset index"><ion-icon name="refresh-outline"></ion-icon></button>
         </div>
       </div>
+      ${typeSel}
       <div class="field"><label>Position label</label><input class="text-input" data-action="set-rotating-label" data-routine="${routine.id}" data-pos="${idx}" value="${escapeHtml(pos.label||'')}"></div>
       <div class="array-list">
         ${arr.map((id, i) => {
@@ -900,6 +1026,7 @@ function renderPositionEditor(routine, pos, idx, rs) {
           <button class="secondary-btn" data-action="set-array-index" data-routine="${routine.id}" data-pos="${idx}" style="flex:0 0 auto;">Set index</button>
         </div>
       </div>
+      ${picksBlock}
     </div>`;
 }
 
@@ -1232,6 +1359,23 @@ async function handleResetPosition() {
   saveState(); render(); toast('Position reset to 1.');
 }
 
+function rollCurrentPick() {
+  const routine = getActiveRoutine(); if (!routine) return;
+  const rs = getRoutineState(routine.id);
+  const cur = getCurrentPositionData();
+  if (!cur || !cur.pick) { toast('No picks for this position.'); return; }
+  const pos = routine.positions[cur.positionIndex];
+  const ids = Array.isArray(pos.pickIds) ? pos.pickIds : [];
+  const len = ids.length;
+  if (!len) return;
+  let next = Math.floor(Math.random() * len);
+  if (len > 1) {
+    for (let tries = 0; tries < 8 && next === cur.pick.index; tries++) next = Math.floor(Math.random() * len);
+  }
+  setPickIndex(rs, routine, cur.positionIndex, next);
+  rs.updatedAt = nowISO(); saveState(); render();
+}
+
 /* ---------- Event wiring ---------- */
 function wireEvents() {
   // Tabs
@@ -1252,6 +1396,8 @@ function wireEvents() {
   $('btn-back').addEventListener('click', handleBack);
   $('btn-sleep').addEventListener('click', handleSleep);
   $('btn-reset-position').addEventListener('click', handleResetPosition);
+  const rollPickBtn = $('btn-roll-pick');
+  if (rollPickBtn) rollPickBtn.addEventListener('click', rollCurrentPick);
   $('btn-edit-current-position').addEventListener('click', () => { state.ui.routineEditorLocationId = state.activeLocationId; state.ui.routineEditorRoutineId = state.activeRoutineId; showView('routine-editor'); renderRoutineEditor(); });
 
   // Journal
@@ -1309,7 +1455,7 @@ function addNextPlanFromInput() {
   saveState(); renderJournal();
 }
 
-function handleDelegatedClick(e) {
+async function handleDelegatedClick(e) {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
@@ -1391,6 +1537,66 @@ function handleDelegatedClick(e) {
     setRotationIndex(rs, r, pos, val - 1);
     rs.updatedAt = nowISO(); saveState(); render(); toast('Index updated.'); return;
   }
+  if (action === 'add-position') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const n = r.positions.length + 1;
+    r.positions.push({ id: uid('pos'), type:'static', name:'Position ' + n, label:'', description:'', objectives:'', dataToCollect:'', notes:'', activityIds:[], pickIds:[] });
+    const rs = getRoutineState(r.id); normalizeRoutineState(r, rs);
+    r.updatedAt = nowISO(); rs.updatedAt = nowISO(); saveState(); render(); toast('Position added.'); return;
+  }
+  if (action === 'delete-position') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    if ((r.positions||[]).length <= 1) { toast('Keep at least one position.'); return; }
+    const pos = Number(btn.dataset.pos);
+    const ok = await confirmDialog({ title:'Delete position?', message:`Delete Position ${pos+1}? This cannot be undone.`, confirmLabel:'Delete', danger:true });
+    if (!ok) return;
+    const rs = getRoutineState(r.id);
+    const removed = r.positions[pos];
+    r.positions.splice(pos,1);
+    if (removed && removed.id) { delete rs.rotationIndexes[removed.id]; delete rs.pickIndexes[removed.id]; }
+    if (rs.currentPosition > r.positions.length) rs.currentPosition = r.positions.length;
+    if (rs.currentPosition < 1) rs.currentPosition = 1;
+    r.updatedAt = nowISO(); rs.updatedAt = nowISO(); saveState(); render(); toast('Position deleted.'); return;
+  }
+  if (action === 'add-pick-text') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const pos = Number(btn.dataset.pos);
+    const input = document.getElementById(`direct-pick-add-${r.id}-${pos}`);
+    addPickTextFromInput(input);
+    return;
+  }
+  if (action === 'set-pick-index') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const pos = Number(btn.dataset.pos);
+    const input = document.getElementById(`set-pick-index-${r.id}-${pos}`);
+    const arr = r.positions[pos].pickIds || [];
+    let val = parseInt(input.value, 10);
+    if (!arr.length) { toast('No picks in this list.'); return; }
+    if (isNaN(val) || val < 1) val = 1;
+    if (val > arr.length) val = arr.length;
+    const rs = getRoutineState(r.id);
+    setPickIndex(rs, r, pos, val - 1);
+    rs.updatedAt = nowISO(); saveState(); render(); toast('Pick updated.'); return;
+  }
+  if (action === 'remove-pick-item') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const pos = Number(btn.dataset.pos); const idx = Number(btn.dataset.index);
+    const arr = r.positions[pos].pickIds || [];
+    arr.splice(idx,1);
+    const rs = getRoutineState(r.id);
+    const curIdx = getPickIndex(rs, r, pos);
+    setPickIndex(rs, r, pos, Math.max(0, Math.min(curIdx, Math.max(0, arr.length-1))));
+    r.updatedAt = nowISO(); saveState(); render(); return;
+  }
+  if (action === 'move-pick-item') {
+    const r = getRoutine(btn.dataset.routine); if (!r) return;
+    const pos = Number(btn.dataset.pos); const idx = Number(btn.dataset.index); const dir = btn.dataset.dir;
+    const arr = r.positions[pos].pickIds || [];
+    const ni = dir==='up' ? idx-1 : idx+1;
+    if (ni < 0 || ni >= arr.length) return;
+    [arr[idx], arr[ni]] = [arr[ni], arr[idx]];
+    r.updatedAt = nowISO(); saveState(); render(); return;
+  }
   if (action === 'r1-cat') { state.ui.r1Category = btn.dataset.name; renderRandomizerOne(); return; }
   if (action === 'lr-cat') { state.ui.lrCategory = btn.dataset.name; renderLifestyleRandomizer(); return; }
   if (action === 'r1-roll-music') {
@@ -1435,11 +1641,50 @@ function addArrayTextFromInput(input) {
   toast('Added to rotation.');
 }
 
+
+function addPickTextFromInput(input) {
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) { toast('Type a pick option first.'); return; }
+  const r = getRoutine(input.dataset.routine);
+  if (!r) return;
+  const pos = Number(input.dataset.pos);
+  const activity = {
+    id: uid('act'),
+    name: text,
+    description: '',
+    category: 'Pick',
+    notes: '',
+    objectives: '',
+    dataToCollect: '',
+    source: 'routine',
+    createdAt: nowISO(),
+    updatedAt: nowISO()
+  };
+  state.activities.push(activity);
+  r.positions[pos].pickIds = r.positions[pos].pickIds || [];
+  r.positions[pos].pickIds.push(activity.id);
+  r.updatedAt = nowISO();
+  input.value = '';
+  saveState();
+  renderRoutineEditor();
+  if (r.id === state.activeRoutineId) renderRoutine();
+  toast('Pick added.');
+}
+
 function handleDelegatedKeydown(e) {
   const t = e.target;
-  if (!t || t.dataset.action !== 'direct-add-input' || e.key !== 'Enter') return;
-  e.preventDefault();
-  addArrayTextFromInput(t);
+  if (!t || e.key !== 'Enter') return;
+  if (t.dataset.action === 'direct-add-input') {
+    e.preventDefault();
+    addArrayTextFromInput(t);
+    return;
+  }
+  if (t.dataset.action === 'direct-add-pick-input') {
+    e.preventDefault();
+    addPickTextFromInput(t);
+    return;
+  }
 }
 
 function handleDelegatedChange(e) {
@@ -1450,8 +1695,29 @@ function handleDelegatedChange(e) {
     if (p) { p.completed = t.checked; p.completedAt = t.checked ? nowISO() : null; saveState(); renderJournal(); }
     return;
   }
+  if (t.dataset.action === 'set-position-type') {
+    const r = getRoutine(t.dataset.routine); if (!r) return;
+    const pos = r.positions[Number(t.dataset.pos)];
+    if (!pos) return;
+    const newType = t.value === 'rotating' ? 'rotating' : 'static';
+    if (pos.type === newType) return;
+    pos.type = newType;
+    if (newType === 'rotating') {
+      pos.activityIds = Array.isArray(pos.activityIds) ? pos.activityIds : [];
+      if (!pos.label) pos.label = pos.name || 'Rotation';
+    } else {
+      if (!pos.label && pos.activityIds && pos.activityIds[0]) {
+        const a = getActivity(pos.activityIds[0]);
+        if (a) pos.label = a.name;
+      }
+      if (typeof pos.activityId === 'undefined') pos.activityId = (pos.activityIds && pos.activityIds[0]) || null;
+    }
+    r.updatedAt = nowISO(); saveState(); render(); toast('Position type updated.');
+    return;
+  }
   // static field edits handled on input
 }
+
 function handleDelegatedInput(e) {
   const t = e.target;
   if (t.dataset.action === 'set-static-field') {
@@ -1473,6 +1739,19 @@ function handleDelegatedInput(e) {
     const r = getRoutine(t.dataset.routine); if (!r) return;
     const pos = r.positions[Number(t.dataset.pos)];
     const actId = (pos.activityIds || [])[Number(t.dataset.index)];
+    const a = actId ? getActivity(actId) : null;
+    if (!a) return;
+    a.name = t.value;
+    a.updatedAt = nowISO();
+    r.updatedAt = nowISO();
+    saveState();
+    if (r.id === state.activeRoutineId) renderRoutine();
+    return;
+  }
+  if (t.dataset.action === 'set-pick-item-name') {
+    const r = getRoutine(t.dataset.routine); if (!r) return;
+    const pos = r.positions[Number(t.dataset.pos)];
+    const actId = (pos.pickIds || [])[Number(t.dataset.index)];
     const a = actId ? getActivity(actId) : null;
     if (!a) return;
     a.name = t.value;
